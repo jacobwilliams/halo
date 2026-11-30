@@ -3,7 +3,7 @@ authors = ["Jacob Williams <jacobwilliams@users.noreply.github.com>"]
 channels = ["conda-forge"]
 name = "halo"
 # macOS 26 or later: KosmicKrisp (the Vulkan driver vkframes uses) needs Metal 4
-platforms = [{ name = "osx-arm64-macos26", platform = "osx-arm64", macos = "26.0" }]
+platforms = [{ name = "osx-arm64-macos26", platform = "osx-arm64", macos = "26.0" }, "win-64"]
 version = "0.1.0"
 
 [tasks]
@@ -16,7 +16,7 @@ gui-quad = { cmd = "python tools/fpm_gui.py run", env = { HALO_FPM_FLAGS = "-DRE
 
 [dependencies]
 gfortran = ">=16.2.0,<16.3"
-fpm = ">=0.13.0,<0.14"
+fpm = ">=0.14.0,<0.15"
 python = ">=3.14.10,<3.15"
 pyvista = ">=0.49.2,<0.50"
 trame-pyvista = ">=0.3.6,<0.4"
@@ -31,7 +31,6 @@ vsgimgui = "0.8.*"
 glslang = ">=16.6.0,<17"
 cxx-compiler = ">=2.0.0,<3"
 pkg-config = ">=0.29.2,<0.30"
-mesa-kosmickrisp = ">=26.3.1,<27"
 font-ttf-dejavu = ">=2.37,<3"
 qt6-main = ">=6.11,<7"
 matplotlib = ">=3.11.2,<4"
@@ -40,6 +39,18 @@ scipy = ">=1.18.1,<2"
 spiceypy = ">=8.4.0,<9"
 mumps-seq = ">=5.8.2,<6"
 
+# Vulkan on Metal: KosmicKrisp
+[target.osx-arm64.dependencies]
+mesa-kosmickrisp = ">=26.3.1,<27"
+
+# Windows: conda-forge's VSG and Qt are MSVC-built, so vkframes' and qt-fortran's
+# C++ layers are built with clang++ (MSVC target) into DLLs
+[target.win.dependencies]
+clangxx = "*"
+# fpm.toml links lapack and blas (on macOS they come in with other packages)
+libblas = "*"
+liblapack = "*"
+
 # the Vulkan loader uses KosmicKrisp only (Qt depends on MoltenVK, which is installed too)
-[activation.env]
+[target.osx-arm64.activation.env]
 VK_DRIVER_FILES = "$CONDA_PREFIX/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json"
