@@ -98,6 +98,9 @@
         logical :: soft_fail = .false. !! if true, an integrator failure sets `failed` instead of stopping the
                                        !! program (for the trial points of the eclipse optimization)
         logical :: failed = .false.    !! with `soft_fail`: the last propagation failed (its outputs are not valid)
+        logical :: always_stm = .false.  !! if true (with `func_with_stm`), [[propagate_segment]] also integrates
+                                         !! the STM, so that every propagation takes the same steps as
+                                         !! [[propagate_segment_stm]]
         logical :: compute_stm = .false. !! if true (during [[propagate_segment_stm]]), the STM
                                          !! is integrated (otherwise its derivatives are zero)
         real(wp) :: t_offset = 0.0_wp  !! [sec from epoch] start of the segment while it is integrated:
@@ -2037,6 +2040,7 @@
                                        stm_rtols,stm_atols,&
                                        report=trajectory_export_func)
             me%segs(i)%stm_mode = .true.
+            me%segs(i)%always_stm = me%func_with_stm
         else
             call me%segs(i)%initialize(n_eoms,maxnum,ballistic_derivs,&
                                        [me%rtol],[me%atol],&
@@ -2630,13 +2634,18 @@
     !write(*,'(A,*(F15.3,1X))') 'x0:',x
     !write(*,*) 'tf:',tf
 
-    me%compute_stm = .false.
+    ! with `always_stm`, the STM is integrated here too, so that this propagation takes
+    ! exactly the steps of [[propagate_segment_stm]] (the STM changes the integrator's
+    ! steps, through its error norm and its initial step), and its final state is
+    ! the one the solver converged with `func_with_stm`:
+    me%compute_stm = me%always_stm
     call me%first_call()  !restarting the integration
     if (present(tstep)) then
         call me%integrate(t,x(1:neq),tf,idid=idid,integration_mode=integration_mode,tstep=tstep)
     else
         call me%integrate(t,x(1:neq),tf,idid=idid,integration_mode=integration_mode)
     end if
+    me%compute_stm = .false.
     me%t_offset = zero
     me%failed = .false.
     if (idid<0) then
