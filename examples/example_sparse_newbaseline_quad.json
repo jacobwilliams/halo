@@ -25,6 +25,10 @@
     "rtol": 1.0e-16,
     "atol": 1.0e-16,
 
+    "func_with_stm": true, // use the function with the state transition matrix (STM)
+    "stm_rtol": 1.0e-13, // relative tolerance for the STM integration
+    "stm_atol": 1.0e-13, // absolute tolerance for the STM integration
+
     //nlesolver tol:
     "nlesolver_tol": 1.0e-14,
 
