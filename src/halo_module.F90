@@ -359,6 +359,12 @@
                                       !!   (see [[compute_jacobian_stm]]). Requires `use_splined_ephemeris`.
         real(wp) :: stm_rtol = -1.0_wp  !! integrator rtol for the STM (<0: use `rtol`)
         real(wp) :: stm_atol = -1.0_wp  !! integrator atol for the STM (<0: use `atol`)
+        logical :: func_with_stm = .false. !! (`jacobian_mode=2`) propagate the segments with their
+                                           !! STMs in every function evaluation, and keep the Jacobian,
+                                           !! so that the solver's next Jacobian request at the same `x`
+                                           !! needs no propagation (see [[halo_func]])
+        real(wp),dimension(:),allocatable :: jac_cache_x  !! for `func_with_stm`: the `x` of `jac_cache`
+        real(wp),dimension(:),allocatable :: jac_cache    !! for `func_with_stm`: the Jacobian at `jac_cache_x`
         integer :: epoch_variable_mode = 1  !! the epoch variables (each node's epoch) in the `x` vector:
                                             !!
                                             !! * 1 - the epochs (days from the reference epoch), each scaled by
@@ -2947,7 +2953,17 @@
 
     select type (me)
     class is (my_solver_type)
-        call me%mission%constraint_violations(x,f)
+        associate (mission => me%mission)
+            if (mission%func_with_stm .and. mission%jacobian_mode==2) then
+                ! propagate with the STMs, and keep the Jacobian for the next request
+                ! at this x (in [[halo_grad_sparse]] or [[halo_grad]]):
+                call mission%compute_jacobian_stm(x, mission%jac_cache)
+                call mission%get_problem_arrays(f=f)
+                mission%jac_cache_x = x
+            else
+                call mission%constraint_violations(x,f)
+            end if
+        end associate
     class default
         error stop 'invalid class in halo_func'
     end select
@@ -2984,9 +3000,13 @@
             call me%mission%segs(i)%cache()
         end do
 
-        if (me%mission%jacobian_mode==2) then
+        if (jacobian_is_cached(me%mission,x)) then
+            jac_sparse = me%mission%jac_cache  ! (from the function evaluation at this x)
+        else if (me%mission%jacobian_mode==2) then
             ! analytic (sparse), scattered into the dense matrix:
             call me%mission%compute_jacobian_stm(x,jac_sparse)
+        end if
+        if (me%mission%jacobian_mode==2) then
             call me%mission%get_sparsity_pattern(irow,icol)
             g = zero
             do i = 1, size(irow)
@@ -3032,6 +3052,11 @@
     select type (me)
     class is (my_solver_type)
 
+        if (jacobian_is_cached(me%mission,x)) then
+            g = me%mission%jac_cache  ! (from the function evaluation at this x)
+            return
+        end if
+
         ! first let's cache all the segment data:
         do i=1,size(me%mission%segs)
             call me%mission%segs(i)%cache()
@@ -3056,6 +3081,27 @@
     end select
 
     end subroutine halo_grad_sparse
+!*****************************************************************************************
+
+!*****************************************************************************************
+!>
+!  True if `x` is the point of the Jacobian kept by the last function
+!  evaluation (`func_with_stm`).
+
+    logical function jacobian_is_cached(mission,x)
+
+    implicit none
+
+    type(mission_type),intent(in) :: mission
+    real(wp),dimension(:),intent(in) :: x
+
+    jacobian_is_cached = .false.
+    if (.not. mission%func_with_stm) return
+    if (.not. allocated(mission%jac_cache_x) .or. .not. allocated(mission%jac_cache)) return
+    if (size(mission%jac_cache_x) /= size(x)) return
+    jacobian_is_cached = all(mission%jac_cache_x == x)
+
+    end function jacobian_is_cached
 !*****************************************************************************************
 
 !*****************************************************************************************
@@ -4371,6 +4417,7 @@
     if (me%mission%jacobian_mode<1 .or. me%mission%jacobian_mode>2) error stop 'error: jacobian_mode must be 1 or 2.'
     call f%get('stm_rtol', me%mission%stm_rtol, found)
     call f%get('stm_atol', me%mission%stm_atol, found)
+    call f%get('func_with_stm', me%mission%func_with_stm, found)
     call f%get('epoch_variable_mode', me%mission%epoch_variable_mode, found)
     if (.not. found) me%mission%epoch_variable_mode = 1
     if (me%mission%epoch_variable_mode<1 .or. me%mission%epoch_variable_mode>2) &
